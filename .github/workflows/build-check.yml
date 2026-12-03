@@ -1,10 +1,13 @@
 name: Sanitized Android build check
+
 on:
   push:
     branches: [ main ]
   workflow_dispatch:
+
 permissions:
   contents: read
+
 jobs:
   build-check:
     runs-on: ubuntu-latest
@@ -14,17 +17,17 @@ jobs:
       - uses: actions/setup-java@dded0888837ed1f317902acf8a20df0ad188d165 # v4.5.0
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: "17"
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.11.1'
+          gradle-version: "8.11.1"
       - name: Create ephemeral build-only Firebase config
         working-directory: android-app
         shell: bash
         run: |
-          python3 - <<'PY'
+          python3 - <<PY
           import json
-          config = {"project_info":{"project_number":"000000000000","project_id":"chatconnect-build-only","storage_bucket":"chatconnect-build-only.appspot.com"},"client":[{"client_info":{"mobilesdk_app_id":"1:000000000000:android:0000000000000000000000","android_client_info":{"package_name":"ug.futubiz.chatdemo.signintest"}},"oauth_client":[],"api_key":[{"current_key":"AIza"+"SyDUMMY000000000000000000000000000000000"}],"services":{"appinvite_service":{"other_platform_oauth_client":[]}}}],"configuration_version":"1"}
+          config = {"project_info":{"project_number":"000000000000","project_id":"chatconnect-build-only","storage_bucket":"chatconnect-build-only.appspot.com"},"client":[{"client_info":{"mobilesdk_app_id":"1:000000000000:android:0000000000000000000000","android_client_info":{"package_name":"ug.futubiz.chatdemo.signintest"}},"oauth_client":[{"client_id":"000000000000-dummy.apps.googleusercontent.com","client_type":3}],"api_key":[{"current_key":"AIza"+"SyDUMMY000000000000000000000000000000000"}],"services":{"appinvite_service":{"other_platform_oauth_client":[]}}}],"configuration_version":"1"}
           with open("app/google-services.json","w",encoding="utf-8") as f: json.dump(config,f)
           PY
       - name: Compile debug variant (not a distributable APK)
