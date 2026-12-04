@@ -68,7 +68,8 @@ test('timeline: rejects incomplete/forged/oversize/private writes, anonymous rea
 const aid='a'.repeat(40), bid='b'.repeat(40);
 async function createDiscovery(uid,id,discoverable=true){ const db=env.authenticatedContext(uid).firestore(),batch=writeBatch(db),data={schemaVersion:2,displayName:uid,category:'Technology',discoverable,createdAt:serverTimestamp(),updatedAt:serverTimestamp()}; batch.set(doc(db,`users/${uid}/private/discovery`),{profileId:id}); batch.set(doc(db,`discoveryProfiles/${id}`),data); await batch.commit(); }
 test('discovery: opaque atomic opt-in, bounded opted-in query, non-opt-in/private mappings hidden',async()=>{
- await assertSucceeds(createDiscovery('alice',aid)); await assertSucceeds(createDiscovery('bob',bid,false));
+ await assertSucceeds(createDiscovery('alice',aid)); await assertSucceeds(createDiscovery('bob',bid));
+ await assertSucceeds(updateDoc(doc(env.authenticatedContext('bob').firestore(),`discoveryProfiles/${bid}`),{discoverable:false,updatedAt:serverTimestamp()}));
  const reader=env.authenticatedContext('reader').firestore(),alice=env.authenticatedContext('alice').firestore(),bob=env.authenticatedContext('bob').firestore();
  const q=query(collection(reader,'discoveryProfiles'),where('schemaVersion','==',2),where('discoverable','==',true),limit(25));
  assert.equal((await assertSucceeds(getDocs(q))).size,1);
@@ -89,3 +90,20 @@ test('discovery: rejects UID-keyed IDs, extra/private fields, invalid categories
  await assertFails(setDoc(doc(a,`users/alice/private/discovery`),{profileId:id}));
 });
 test('unlisted sensitive collections remain denied',async()=>{const a=env.authenticatedContext('alice').firestore(); await assertFails(setDoc(doc(a,'wallets/alice'),{balance:100})); await assertFails(getDoc(doc(a,'payments/secret')));});
+
+test('legacy profiles with private fields and profile enumeration remain blocked',async()=>{
+ const a=env.authenticatedContext('alice').firestore(), reader=env.authenticatedContext('reader').firestore();
+ await seedProfile('alice');
+ await env.withSecurityRulesDisabled(async c=>setDoc(doc(c.firestore(),'profiles/legacy'),{displayName:'Legacy',photoUrl:'',bio:'',createdAt:new Date(),updatedAt:new Date(),email:'sensitive@example.test'}));
+ await assertSucceeds(getDoc(doc(reader,'profiles/alice')));
+ await assertFails(getDoc(doc(reader,'profiles/legacy')));
+ await assertFails(getDocs(query(collection(reader,'profiles'),limit(10))));
+});
+test('discovery: only owner can delete profile and mapping atomically',async()=>{
+ await createDiscovery('alice',aid);
+ const alice=env.authenticatedContext('alice').firestore(), mallory=env.authenticatedContext('mallory').firestore();
+ await assertFails(deleteDoc(doc(mallory,`discoveryProfiles/${aid}`)));
+ await assertFails(deleteDoc(doc(alice,`discoveryProfiles/${aid}`)));
+ await assertFails(deleteDoc(doc(alice,'users/alice/private/discovery')));
+ const batch=writeBatch(alice); batch.delete(doc(alice,`discoveryProfiles/${aid}`)); batch.delete(doc(alice,'users/alice/private/discovery')); await assertSucceeds(batch.commit());
+});
