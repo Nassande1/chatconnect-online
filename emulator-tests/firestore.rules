@@ -165,10 +165,10 @@ service cloud.firestore {
 
     function signedIn() { return request.auth != null; }
     function ownerPath(uid) {
-      return /databases/$(database)/documents/users/$(uid)/private/discovery;
+      return /databases/$(database)/documents/users/$(uid)/private/discoveryV3;
     }
     function profilePath(profileId) {
-      return /databases/$(database)/documents/discoveryProfiles/$(profileId);
+      return /databases/$(database)/documents/discoveryPublicV3/$(profileId);
     }
     function opaqueId(profileId) {
       return profileId is string
@@ -185,7 +185,7 @@ service cloud.firestore {
     function validProjection(data) {
       return data.keys().hasAll(['schemaVersion', 'displayName', 'category', 'discoverable', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly(['schemaVersion', 'displayName', 'category', 'discoverable', 'createdAt', 'updatedAt'])
-        && data.schemaVersion == 2
+        && data.schemaVersion == 3
         && data.displayName is string
         && data.displayName.size() >= 1 && data.displayName.size() <= 40
         && !data.displayName.matches('.*@.*')
@@ -196,7 +196,7 @@ service cloud.firestore {
     }
 
     // Private UID -> opaque ID mapping. Never listable or readable by another user.
-    match /users/{uid}/private/discovery {
+    match /users/{uid}/private/discoveryV3 {
       allow get: if signedIn() && request.auth.uid == uid;
       allow list: if false;
       allow create: if signedIn()
@@ -204,8 +204,11 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['profileId'])
         && request.resource.data.keys().hasAll(['profileId'])
         && opaqueId(request.resource.data.profileId)
+        // An existing projection cannot be claimed by another user.
+        && !exists(profilePath(request.resource.data.profileId))
         && existsAfter(profilePath(request.resource.data.profileId))
-        && getAfter(profilePath(request.resource.data.profileId)).data.discoverable == true;
+        && getAfter(profilePath(request.resource.data.profileId)).data.discoverable == true
+        && getAfter(profilePath(request.resource.data.profileId)).data.createdAt == request.time;
       allow update: if false;
       allow delete: if signedIn() && request.auth.uid == uid
         && resource.data.profileId is string
@@ -213,13 +216,16 @@ service cloud.firestore {
     }
 
     // Only an explicitly opted-in minimal projection is discoverable to signed-in users.
-    match /discoveryProfiles/{profileId} {
+    // FRESH collection only. List rules cannot validate all fields of query results.
+    // Do not migrate legacy documents or allow privileged writers without strict
+    // whitelisting; audit collection and writers before any live deployment.
+    match /discoveryPublicV3/{profileId} {
       // Reject UID-keyed legacy documents even if they predate these rules.
       allow get: if signedIn() && opaqueId(profileId) && validProjection(resource.data)
         && (owns(profileId) || resource.data.discoverable == true);
       // The version marker excludes older/UID-keyed layouts; the query must
       // constrain it and opt-in explicitly, and impose a small result cap.
-      allow list: if signedIn() && validProjection(resource.data)
+      allow list: if signedIn() && resource.data.schemaVersion == 3
         && resource.data.discoverable == true
         && request.query.limit != null && request.query.limit > 0 && request.query.limit <= 25;
       allow create: if signedIn()
