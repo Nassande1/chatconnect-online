@@ -16,6 +16,15 @@ android {
         versionName '1.0'
     }
 
+    signingConfigs {
+        prototype {
+            storeFile rootProject.file('../../../talk_chat_demo/test.keystore')
+            storePassword 'android'
+            keyAlias 'chatdemo'
+            keyPassword 'android'
+        }
+    }
+    buildTypes { release { signingConfig signingConfigs.prototype; minifyEnabled false } }
 
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17

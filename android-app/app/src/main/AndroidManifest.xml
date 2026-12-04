@@ -7,6 +7,8 @@
         android:theme="@style/AppTheme"
         android:usesCleartextTraffic="false">
         <activity android:name=".discovery.DiscoveryActivity" android:exported="false" />
+        <activity android:name=".timeline.OnlineTimelineActivity" android:exported="false" />
+        <activity android:name=".messaging.OnlineMessagesActivity" android:exported="false" />
         <activity android:name=".HomeActivity" android:exported="false" />
         <activity android:name=".OnboardingActivity" android:exported="false" />
         <activity android:name=".SignInActivity" android:exported="true">
