@@ -1,0 +1,241 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function messagingSignedIn() { return request.auth != null; }
+    function self(uid) { return messagingSignedIn() && request.auth.uid == uid; }
+
+    // The only public-to-authenticated users data is a deliberately small profile.
+    // Never put email, phone, credentials, wallet or private settings here.
+    function validProfile(data) {
+      return data.keys().hasAll(['displayName', 'photoUrl', 'bio', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['displayName', 'photoUrl', 'bio', 'createdAt', 'updatedAt'])
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 48
+        && data.photoUrl is string && data.photoUrl.size() <= 2048
+        && data.bio is string && data.bio.size() <= 240
+        && data.createdAt is timestamp && data.updatedAt is timestamp;
+    }
+
+    match /profiles/{uid} {
+      allow get, list: if messagingSignedIn();
+      allow create: if self(uid) && validProfile(request.resource.data)
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+      allow update: if self(uid) && validProfile(request.resource.data)
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    function validRequestShape(data) {
+      return data.keys().hasAll(['senderUid', 'recipientUid', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['senderUid', 'recipientUid', 'status', 'createdAt', 'updatedAt'])
+        && data.senderUid is string && data.recipientUid is string
+        && data.senderUid != data.recipientUid
+        && data.status is string && data.createdAt is timestamp && data.updatedAt is timestamp;
+    }
+
+    match /chatRequests/{requestId} {
+      allow get: if messagingSignedIn()
+        && (resource.data.senderUid == request.auth.uid || resource.data.recipientUid == request.auth.uid);
+      allow list: if messagingSignedIn() && request.query.limit != null
+        && request.query.limit > 0 && request.query.limit <= 100
+        && (resource.data.senderUid == request.auth.uid || resource.data.recipientUid == request.auth.uid);
+      allow create: if messagingSignedIn() && validRequestShape(request.resource.data)
+        && request.resource.data.senderUid == request.auth.uid
+        && request.resource.data.status == 'pending'
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time
+        && exists(/databases/$(database)/documents/profiles/$(request.resource.data.recipientUid));
+      allow update: if messagingSignedIn() && validRequestShape(request.resource.data)
+        && resource.data.recipientUid == request.auth.uid
+        && resource.data.status == 'pending'
+        && request.resource.data.status in ['accepted', 'declined']
+        && request.resource.data.senderUid == resource.data.senderUid
+        && request.resource.data.recipientUid == resource.data.recipientUid
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    function acceptedRequestFor(conversationId, data) {
+      let path = /databases/$(database)/documents/chatRequests/$(conversationId);
+      return exists(path)
+        && get(path).data.status == 'accepted'
+        && data.members is list && data.members.size() == 2
+        && data.members.hasAll([get(path).data.senderUid, get(path).data.recipientUid])
+        && data.createdBy in data.members;
+    }
+
+    function isConversationMember(conversationId) {
+      let path = /databases/$(database)/documents/conversations/$(conversationId);
+      return messagingSignedIn() && exists(path)
+        && get(path).data.members is list
+        && get(path).data.members.hasAny([request.auth.uid]);
+    }
+
+    match /conversations/{conversationId} {
+      allow get: if messagingSignedIn() && resource.data.members is list
+        && resource.data.members.hasAny([request.auth.uid]);
+      allow list: if messagingSignedIn() && request.query.limit != null
+        && request.query.limit > 0 && request.query.limit <= 100
+        && resource.data.members is list && resource.data.members.hasAny([request.auth.uid]);
+      // A conversation can only be opened once for the accepted request bearing the same ID.
+      allow create: if messagingSignedIn()
+        && request.resource.data.keys().hasAll(['members', 'createdBy', 'requestId', 'createdAt'])
+        && request.resource.data.keys().hasOnly(['members', 'createdBy', 'requestId', 'createdAt'])
+        && request.resource.data.requestId == conversationId
+        && request.resource.data.members is list
+        && request.resource.data.members.size() == 2
+        && request.auth.uid in request.resource.data.members
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && acceptedRequestFor(conversationId, request.resource.data);
+      // Membership is immutable; no client updates or deletes.
+      allow update, delete: if false;
+
+      match /messages/{messageId} {
+        allow get: if isConversationMember(conversationId);
+        allow list: if isConversationMember(conversationId)
+          && request.query.limit != null && request.query.limit > 0
+          && request.query.limit <= 100;
+        allow create: if isConversationMember(conversationId)
+          && request.resource.data.keys().hasAll(['senderUid', 'text', 'createdAt'])
+          && request.resource.data.keys().hasOnly(['senderUid', 'text', 'createdAt'])
+          && request.resource.data.senderUid == request.auth.uid
+          && request.resource.data.text is string
+          && request.resource.data.text.size() >= 1 && request.resource.data.text.size() <= 2000
+          && request.resource.data.createdAt == request.time;
+        // Sent messages are append-only; edits/deletes would need an explicit moderation policy.
+        allow update, delete: if false;
+      }
+    }
+
+    // All other documents (including wallet/payment collections) are denied by default.
+
+    function timelineSignedIn() { return request.auth != null; }
+    function validTimelinePost(data) {
+      return data.keys().hasAll(['body', 'createdAt'])
+        && data.keys().hasOnly(['body', 'createdAt'])
+        && data.body is string
+        && data.body.size() >= 1 && data.body.size() <= 500
+        && data.body.matches('.*\\S.*')
+        && data.createdAt is timestamp;
+    }
+
+    match /timelinePosts/{postId} {
+      allow get: if timelineSignedIn();
+      allow list: if timelineSignedIn()
+        && request.query.limit != null
+        && request.query.limit >= 1 && request.query.limit <= 50;
+      allow create: if timelineSignedIn()
+        && validTimelinePost(request.resource.data)
+        && request.resource.data.createdAt == request.time
+        && existsAfter(/databases/$(database)/documents/timelinePostOwners/$(postId))
+        && getAfter(/databases/$(database)/documents/timelinePostOwners/$(postId)).data.ownerUid == request.auth.uid
+        && getAfter(/databases/$(database)/documents/timelinePostOwners/$(postId)).data.createdAt == request.time;
+      allow update: if false;
+      allow delete: if timelineSignedIn()
+        && exists(/databases/$(database)/documents/timelinePostOwners/$(postId))
+        && get(/databases/$(database)/documents/timelinePostOwners/$(postId)).data.ownerUid == request.auth.uid
+        && !existsAfter(/databases/$(database)/documents/timelinePostOwners/$(postId));
+    }
+
+    match /timelinePostOwners/{postId} {
+      allow get: if timelineSignedIn() && resource.data.ownerUid == request.auth.uid;
+      allow list: if false;
+      allow create: if timelineSignedIn()
+        && request.resource.data.keys().hasAll(['ownerUid', 'createdAt'])
+        && request.resource.data.keys().hasOnly(['ownerUid', 'createdAt'])
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.createdAt == request.time
+        && existsAfter(/databases/$(database)/documents/timelinePosts/$(postId))
+        && getAfter(/databases/$(database)/documents/timelinePosts/$(postId)).data.createdAt == request.time;
+      allow update: if false;
+      allow delete: if timelineSignedIn()
+        && resource.data.ownerUid == request.auth.uid
+        && !existsAfter(/databases/$(database)/documents/timelinePosts/$(postId));
+    }
+
+    // Safe for an isolated emulator: no access to any other collection.
+    match /{document=**} { allow read, write: if false; }
+
+    function signedIn() { return request.auth != null; }
+    function ownerPath(uid) {
+      return /databases/$(database)/documents/users/$(uid)/private/discovery;
+    }
+    function profilePath(profileId) {
+      return /databases/$(database)/documents/discoveryProfiles/$(profileId);
+    }
+    function opaqueId(profileId) {
+      return profileId is string
+        && profileId.size() >= 32
+        && profileId.size() <= 64
+        && profileId.matches('^[A-Za-z0-9_-]+$')
+        && profileId != request.auth.uid;
+    }
+    function owns(profileId) {
+      return signedIn()
+        && exists(ownerPath(request.auth.uid))
+        && get(ownerPath(request.auth.uid)).data.profileId == profileId;
+    }
+    function validProjection(data) {
+      return data.keys().hasAll(['schemaVersion', 'displayName', 'category', 'discoverable', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['schemaVersion', 'displayName', 'category', 'discoverable', 'createdAt', 'updatedAt'])
+        && data.schemaVersion == 2
+        && data.displayName is string
+        && data.displayName.size() >= 1 && data.displayName.size() <= 40
+        && !data.displayName.matches('.*@.*')
+        && !data.displayName.matches('.*[0-9].*')
+        && data.category in ['Technology', 'Education', 'Business', 'Lifestyle']
+        && data.discoverable is bool
+        && data.createdAt is timestamp && data.updatedAt is timestamp;
+    }
+
+    // Private UID -> opaque ID mapping. Never listable or readable by another user.
+    match /users/{uid}/private/discovery {
+      allow get: if signedIn() && request.auth.uid == uid;
+      allow list: if false;
+      allow create: if signedIn()
+        && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['profileId'])
+        && request.resource.data.keys().hasAll(['profileId'])
+        && opaqueId(request.resource.data.profileId)
+        && existsAfter(profilePath(request.resource.data.profileId))
+        && getAfter(profilePath(request.resource.data.profileId)).data.discoverable == true;
+      allow update: if false;
+      allow delete: if signedIn() && request.auth.uid == uid
+        && resource.data.profileId is string
+        && !existsAfter(profilePath(resource.data.profileId));
+    }
+
+    // Only an explicitly opted-in minimal projection is discoverable to signed-in users.
+    match /discoveryProfiles/{profileId} {
+      // Reject UID-keyed legacy documents even if they predate these rules.
+      allow get: if signedIn() && opaqueId(profileId) && validProjection(resource.data)
+        && (owns(profileId) || resource.data.discoverable == true);
+      // The version marker excludes older/UID-keyed layouts; the query must
+      // constrain it and opt-in explicitly, and impose a small result cap.
+      allow list: if signedIn() && validProjection(resource.data)
+        && resource.data.discoverable == true
+        && request.query.limit != null && request.query.limit > 0 && request.query.limit <= 25;
+      allow create: if signedIn()
+        && opaqueId(profileId)
+        && getAfter(ownerPath(request.auth.uid)).data.profileId == profileId
+        && validProjection(request.resource.data)
+        && request.resource.data.discoverable == true
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+      allow update: if owns(profileId)
+        && validProjection(request.resource.data)
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if owns(profileId) && !existsAfter(ownerPath(request.auth.uid));
+    }
+
+    // All other client access remains closed (including chat, wallet and legacy schemas).
+    match /{document=**} { allow read, write: if false; }
+  }
+}
