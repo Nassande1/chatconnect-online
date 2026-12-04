@@ -24,6 +24,7 @@ public final class OnlineTimelineActivity extends Activity {
     private EditText composer;
     private CheckBox consent;
     private Button publish;
+    private boolean submitting;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -41,11 +42,11 @@ public final class OnlineTimelineActivity extends Activity {
         LinearLayout page = new LinearLayout(this); page.setOrientation(LinearLayout.VERTICAL); page.setPadding(24, 24, 24, 24);
         scroll.addView(page);
         TextView title = new TextView(this); title.setText("Online timeline"); title.setTextSize(24); page.addView(title);
-        TextView notice = new TextView(this); notice.setText("Posts are visible to signed-in users. Share only what you are comfortable making public; do not include private details."); notice.setPadding(0, 12, 0, 12); page.addView(notice);
+        TextView notice = new TextView(this); notice.setText("Posts are visible to signed-in users. The checkbox is required for each post; share only what you are comfortable making public and do not include private details."); notice.setPadding(0, 12, 0, 12); page.addView(notice);
         composer = new EditText(this); composer.setHint("Write a post (up to 500 characters)"); composer.setMinLines(3); composer.setGravity(Gravity.TOP); composer.setFilters(new InputFilter[]{new InputFilter.LengthFilter(500)}); page.addView(composer, new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT));
         consent = new CheckBox(this); consent.setText("I understand this post will be visible to signed-in users."); page.addView(consent);
         publish = new Button(this); publish.setText("Publish online"); publish.setEnabled(false); page.addView(publish);
-        consent.setOnCheckedChangeListener((v, checked) -> publish.setEnabled(checked));
+        consent.setOnCheckedChangeListener((v, checked) -> publish.setEnabled(checked && !submitting));
         publish.setOnClickListener(v -> submit());
         Button reload = new Button(this); reload.setText("Refresh feed"); reload.setOnClickListener(v -> refresh()); page.addView(reload);
         feed = new LinearLayout(this); feed.setOrientation(LinearLayout.VERTICAL); page.addView(feed);
@@ -54,14 +55,23 @@ public final class OnlineTimelineActivity extends Activity {
 
     private void submit() {
         String text = composer.getText().toString().trim();
+        if (submitting) return;
         if (!consent.isChecked()) { toast("Confirm visibility before publishing"); return; }
         if (text.isEmpty() || text.length() > 500) { toast("Post must contain 1–500 characters"); return; }
+        submitting = true;
         publish.setEnabled(false);
-        repository.createPost(text).addOnCompleteListener(task -> {
+        try {
+            repository.createPost(text).addOnCompleteListener(task -> {
+                submitting = false;
+                publish.setEnabled(consent.isChecked());
+                if (!task.isSuccessful()) { toast("Could not publish. Check your connection and try again."); return; }
+                composer.setText(""); toast("Post published"); refresh();
+            });
+        } catch (RuntimeException e) {
+            submitting = false;
             publish.setEnabled(consent.isChecked());
-            if (!task.isSuccessful()) { toast("Could not publish. Check your connection and try again."); return; }
-            composer.setText(""); toast("Post published"); refresh();
-        });
+            toast("Could not publish. Please sign in again and retry.");
+        }
     }
 
     private void refresh() {
