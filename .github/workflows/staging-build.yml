@@ -1,0 +1,31 @@
+name: Integrated staging Android build
+on:
+  push:
+    branches: [ staging/online-messaging-timeline ]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-java@dded0888837ed1f317902acf8a20df0ad188d165 # v4.5.0
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+      - name: Create synthetic-only Firebase config
+        working-directory: android-app
+        run: |
+          python3 -c 'import json; cfg={"project_info":{"project_number":"000000000000","project_id":"chatconnect-build-only","storage_bucket":"chatconnect-build-only.appspot.com"},"client":[{"client_info":{"mobilesdk_app_id":"1:000000000000:android:0000000000000000000000","android_client_info":{"package_name":"ug.futubiz.chatdemo.signintest"}},"oauth_client":[{"client_id":"000000000000-dummy.apps.googleusercontent.com","client_type":3}],"api_key":[{"current_key":"AIzaSyDUMMY000000000000000000000000000000000"}],"services":{"appinvite_service":{"other_platform_oauth_client":[]}}}],"configuration_version":"1"}; open("app/google-services.json","w").write(json.dumps(cfg))'
+      - name: Compile debug variant (not distributable)
+        working-directory: android-app
+        run: gradle --no-daemon :app:assembleDebug
+      - name: Remove temporary Firebase config
+        if: always()
+        working-directory: android-app
+        run: rm -f app/google-services.json
