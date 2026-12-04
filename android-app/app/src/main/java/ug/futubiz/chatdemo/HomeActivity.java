@@ -81,6 +81,9 @@ public class HomeActivity extends Activity {
         warningLp.topMargin = dp(4);
         content.addView(discoveryWarning, warningLp);
 
+        Button timelineTest = new Button(this); timelineTest.setText("Open online timeline (staging)"); content.addView(timelineTest); timelineTest.setOnClickListener(v -> startActivity(new Intent(this, ug.futubiz.chatdemo.timeline.OnlineTimelineActivity.class)));
+        Button messagesTest = new Button(this); messagesTest.setText("Open online messages (staging)"); content.addView(messagesTest); messagesTest.setOnClickListener(v -> startActivity(new Intent(this, ug.futubiz.chatdemo.messaging.OnlineMessagesActivity.class)));
+
         HorizontalScrollView categoryScroll = new HorizontalScrollView(this);
         categoryScroll.setHorizontalScrollBarEnabled(false);
         chips = new LinearLayout(this); chips.setOrientation(LinearLayout.HORIZONTAL);
