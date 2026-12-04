@@ -1,0 +1,21 @@
+name: Combined Firestore emulator tests
+on:
+  push:
+    branches: [chatconnect-combined-emulator-tests-20261204]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  rules-emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm install --no-audit --no-fund
+        working-directory: emulator-tests
+      - name: Run rules against Firestore emulator
+        run: npx firebase emulators:exec --only firestore --project demo-chatconnect-combined-rules "npm test"
+        working-directory: emulator-tests
