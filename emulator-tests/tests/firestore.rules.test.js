@@ -72,7 +72,8 @@ test('discovery: opaque atomic opt-in, bounded opted-in query, non-opt-in/privat
  await assertSucceeds(updateDoc(doc(env.authenticatedContext('bob').firestore(),`discoveryProfiles/${bid}`),{discoverable:false,updatedAt:serverTimestamp()}));
  const reader=env.authenticatedContext('reader').firestore(),alice=env.authenticatedContext('alice').firestore(),bob=env.authenticatedContext('bob').firestore();
  const q=query(collection(reader,'discoveryProfiles'),where('schemaVersion','==',2),where('discoverable','==',true),limit(25));
- assert.equal((await assertSucceeds(getDocs(q))).size,1);
+ let visible; try { visible=await assertSucceeds(getDocs(q)); } catch(e) { throw new Error(`bounded opted-in discovery query denied: ${e.message}`); }
+ assert.equal(visible.size,1);
  await assertFails(getDoc(doc(reader,`discoveryProfiles/${bid}`)));
  await assertFails(getDoc(doc(bob,`users/alice/private/discovery`)));
  await assertFails(getDocs(query(collection(reader,'discoveryProfiles'),limit(25))));
