@@ -17,7 +17,8 @@ service cloud.firestore {
     }
 
     match /profiles/{uid} {
-      allow get, list: if messagingSignedIn();
+      allow get: if messagingSignedIn() && validProfile(resource.data);
+      allow list: if false;
       allow create: if self(uid) && validProfile(request.resource.data)
         && request.resource.data.createdAt == request.time
         && request.resource.data.updatedAt == request.time;
