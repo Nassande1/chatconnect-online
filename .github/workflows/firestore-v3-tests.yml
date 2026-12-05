@@ -26,5 +26,5 @@ jobs:
         run: npm install --no-audit --no-fund
         working-directory: android-app/emulator-tests
       - name: Run V3 rules against Firestore emulator
-        run: npx firebase emulators:exec --only firestore --project demo-chatconnect-v3-rules "npm test"
+        run: cp ../firestore.rules firestore.rules && npx firebase emulators:exec --only firestore --project demo-chatconnect-v3-rules "npm test"
         working-directory: android-app/emulator-tests
