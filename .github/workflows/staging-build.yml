@@ -1,7 +1,7 @@
 name: Integrated staging Android build
 on:
   push:
-    branches: [ staging/online-messaging-timeline ]
+    branches: [ staging/online-messaging-timeline, discovery-v3-test-20261205 ]
   workflow_dispatch:
 permissions:
   contents: read
