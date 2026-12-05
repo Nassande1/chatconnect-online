@@ -1,0 +1,30 @@
+name: ChatConnect V3 Firestore emulator tests
+
+on:
+  push:
+    branches:
+      - discovery-v3-test-20261205
+    paths:
+      - 'android-app/emulator-tests/**'
+      - 'android-app/firestore.rules'
+      - '.github/workflows/firestore-emulator-v3.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  rules-emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install emulator test dependencies
+        run: npm install --no-audit --no-fund
+        working-directory: android-app/emulator-tests
+      - name: Run V3 rules against Firestore emulator
+        run: npx firebase emulators:exec --only firestore --project demo-chatconnect-v3-rules "npm test"
+        working-directory: android-app/emulator-tests
